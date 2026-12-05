@@ -59,7 +59,7 @@ async function searchYouTubeFullMovies(query, movieName) {
       streams.push({
         name: "YouTube HD",
         title: `${title}\n📺 ${item.snippet?.channelTitle || "YouTube"}`,
-        externalUrl: `https://www.youtube.com/watch?v=${vid}`
+        url: `${PUBLIC_URL}/play/${vid}`
       });
       if (streams.length >= 5) break;
     }
@@ -125,6 +125,19 @@ const server = http.createServer(async (req, res) => {
   if (pathName.startsWith("/play/")) {
     const vid = pathName.slice("/play/".length).replace(/[^a-zA-Z0-9_-]/g, "");
     if (!vid) return sendJson(res, { error: "Invalid ID" }, 400);
+    const piped = ["https://pipedapi.kavin.rocks", "https://pipedapi.tokhmi.xyz", "https://pipedapi.moomoo.me"];
+    for (const host of piped) {
+      try {
+        const r = await fetch(`${host}/streams/${vid}`, { signal: AbortSignal.timeout(5000) });
+        if (!r.ok) continue;
+        const d = await r.json();
+        const mp4 = (d.videoStreams || []).find(s => !s.videoOnly && s.url) || (d.hls ? { url: d.hls } : null);
+        if (mp4 && mp4.url) {
+          res.writeHead(302, { Location: mp4.url, "Access-Control-Allow-Origin": "*" });
+          return res.end();
+        }
+      } catch (_) {}
+    }
     return execFile(
       YTDLP_BIN,
       ["-f", "best[ext=mp4]/best", "-g", `https://www.youtube.com/watch?v=${vid}`],
