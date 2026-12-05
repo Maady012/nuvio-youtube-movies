@@ -2,6 +2,7 @@ const http = require("http");
 const url = require("url");
 
 const PORT = process.env.PORT || 8767;
+const YOUTUBE_API_KEY = (process.env.YOUTUBE_API_KEY || "").trim();
 
 const MANIFEST = {
   id: "org.nuvio.youtubemovies",
@@ -39,6 +40,27 @@ async function getMovieMeta(imdbId) {
 }
 
 async function searchYouTubeFullMovies(query, movieName) {
+  const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/([a-z])\1+/g, "$1");
+  if (YOUTUBE_API_KEY) {
+    const apiUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=long&maxResults=10&q=${encodeURIComponent(query)}&key=${YOUTUBE_API_KEY}`;
+    const r = await fetch(apiUrl, { signal: AbortSignal.timeout(8000) });
+    const data = await r.json();
+    const streams = [];
+    for (const item of data.items || []) {
+      const vid = item.id?.videoId;
+      const title = item.snippet?.title || "";
+      const tl = title.toLowerCase();
+      if (!vid || !norm(tl).includes(norm(movieName))) continue;
+      if (/\b(trailer|teaser|review|reaction|making|interview|explained|songs)\b/.test(tl)) continue;
+      streams.push({
+        name: "YouTube HD",
+        title: `${title}\n📺 ${item.snippet?.channelTitle || "YouTube"}`,
+        ytId: vid
+      });
+      if (streams.length >= 5) break;
+    }
+    return streams;
+  }
   const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIYAg%3D%3D`;
   const r = await fetch(searchUrl, {
     headers: {
