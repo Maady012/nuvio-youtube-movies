@@ -1,0 +1,9 @@
+{
+  "name": "nuvio-youtube-movies",
+  "version": "1.0.0",
+  "description": "YouTube Full HD Movies stream addon for Nuvio/Stremio",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

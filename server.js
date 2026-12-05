@@ -1,0 +1,109 @@
+const http = require("http");
+const url = require("url");
+
+const PORT = process.env.PORT || 8767;
+
+const MANIFEST = {
+  id: "org.nuvio.youtubemovies",
+  version: "1.0.0",
+  name: "YouTube Full Movies",
+  description: "Finds full-length (60m+) HD movies on YouTube by IMDb ID",
+  resources: ["stream"],
+  types: ["movie"],
+  idPrefixes: ["tt"],
+  catalogs: []
+};
+
+function parseDurationSeconds(text) {
+  if (!text) return 0;
+  const parts = text.split(":").map(Number);
+  if (parts.some(isNaN)) return 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return 0;
+}
+
+async function getMovieMeta(imdbId) {
+  try {
+    const r = await fetch(`https://v3-cinemeta.strem.io/meta/movie/${imdbId}.json`, {
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!r.ok) return null;
+    const data = await r.json();
+    const m = data.meta;
+    if (!m || !m.name) return null;
+    return { name: m.name, year: m.releaseInfo ? String(m.releaseInfo).slice(0, 4) : "" };
+  } catch {
+    return null;
+  }
+}
+
+async function searchYouTubeFullMovies(query) {
+  const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIYAg%253D%253D`;
+  const r = await fetch(searchUrl, {
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
+      "Accept-Language": "en-US,en;q=0.9"
+    },
+    signal: AbortSignal.timeout(8000)
+  });
+  const html = await r.text();
+  const match = html.match(/var ytInitialData = (\{.+?\});<\/script>/);
+  if (!match) return [];
+
+  const data = JSON.parse(match[1]);
+  const contents =
+    data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
+
+  const streams = [];
+  for (const section of contents) {
+    const items = section?.itemSectionRenderer?.contents || [];
+    for (const item of items) {
+      const v = item.videoRenderer;
+      if (!v || !v.videoId) continue;
+      const title = v.title?.runs?.[0]?.text || "";
+      const durText = v.lengthText?.simpleText || "";
+      const secs = parseDurationSeconds(durText);
+      if (secs < 3600) continue; // Only full movies (>= 60 mins)
+      const channel = v.ownerText?.runs?.[0]?.text || "YouTube";
+      streams.push({
+        name: "YouTube HD",
+        title: `${title}\n⏱ ${durText} • ${channel}`,
+        ytId: v.videoId
+      });
+      if (streams.length >= 5) return streams;
+    }
+  }
+  return streams;
+}
+
+function sendJson(res, data, status = 200) {
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Access-Control-Allow-Origin": "*"
+  });
+  res.end(JSON.stringify(data));
+}
+
+const server = http.createServer(async (req, res) => {
+  const parsed = url.parse(req.url, true);
+  const path = parsed.pathname.replace(/\/+$/, "") || "/";
+
+  if (path === "/health") return sendJson(res, { status: "ok" });
+  if (path === "/manifest.json") return sendJson(res, MANIFEST);
+
+  if (path.startsWith("/stream/movie/") && path.endsWith(".json")) {
+    const imdbId = path.slice("/stream/movie/".length, -".json".length).split(":")[0];
+    const meta = await getMovieMeta(imdbId);
+    if (!meta) return sendJson(res, { streams: [] });
+    const query = `${meta.name} ${meta.year} full movie`.trim();
+    const streams = await searchYouTubeFullMovies(query).catch(() => []);
+    return sendJson(res, { streams });
+  }
+
+  sendJson(res, { error: "Not found" }, 404);
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`[*] YouTube Full Movies Addon listening on port ${PORT}`);
+});
