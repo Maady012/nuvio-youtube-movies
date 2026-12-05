@@ -1,8 +1,12 @@
 const http = require("http");
 const url = require("url");
+const { execFile } = require("child_process");
+const path = require("path");
 
 const PORT = process.env.PORT || 8767;
 const YOUTUBE_API_KEY = (process.env.YOUTUBE_API_KEY || "").trim();
+const PUBLIC_URL = process.env.RENDER_EXTERNAL_URL || `http://127.0.0.1:${PORT}`;
+const YTDLP_BIN = path.join(__dirname, "yt-dlp");
 
 const MANIFEST = {
   id: "org.nuvio.youtubemovies",
@@ -95,7 +99,7 @@ async function searchYouTubeFullMovies(query, movieName) {
       streams.push({
         name: "YouTube HD",
         title: `${title}\n⏱ ${durText} • ${channel}`,
-        ytId: v.videoId
+        url: `${PUBLIC_URL}/play/${v.videoId}`
       });
       if (streams.length >= 5) return streams;
     }
@@ -113,13 +117,31 @@ function sendJson(res, data, status = 200) {
 
 const server = http.createServer(async (req, res) => {
   const parsed = url.parse(req.url, true);
-  const path = parsed.pathname.replace(/\/+$/, "") || "/";
+  const pathName = parsed.pathname.replace(/\/+$/, "") || "/";
 
-  if (path === "/health") return sendJson(res, { status: "ok" });
-  if (path === "/manifest.json") return sendJson(res, MANIFEST);
+  if (pathName === "/health") return sendJson(res, { status: "ok" });
+  if (pathName === "/manifest.json") return sendJson(res, MANIFEST);
 
-  if (path.startsWith("/stream/movie/") && path.endsWith(".json")) {
-    const imdbId = path.slice("/stream/movie/".length, -".json".length).split(":")[0];
+  if (pathName.startsWith("/play/")) {
+    const vid = pathName.slice("/play/".length).replace(/[^a-zA-Z0-9_-]/g, "");
+    if (!vid) return sendJson(res, { error: "Invalid ID" }, 400);
+    return execFile(
+      YTDLP_BIN,
+      ["-f", "best[ext=mp4]/best", "-g", `https://www.youtube.com/watch?v=${vid}`],
+      { timeout: 15000 },
+      (err, stdout) => {
+        const streamUrl = (stdout || "").trim().split("\n")[0];
+        if (err || !streamUrl) {
+          return sendJson(res, { error: "Could not resolve stream" }, 502);
+        }
+        res.writeHead(302, { Location: streamUrl, "Access-Control-Allow-Origin": "*" });
+        res.end();
+      }
+    );
+  }
+
+  if (pathName.startsWith("/stream/movie/") && pathName.endsWith(".json")) {
+    const imdbId = pathName.slice("/stream/movie/".length, -".json".length).split(":")[0];
     const meta = await getMovieMeta(imdbId);
     if (!meta) return sendJson(res, { streams: [] });
     const query = `${meta.name} ${meta.year} full movie`.trim();
