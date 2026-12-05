@@ -38,7 +38,7 @@ async function getMovieMeta(imdbId) {
   }
 }
 
-async function searchYouTubeFullMovies(query) {
+async function searchYouTubeFullMovies(query, movieName) {
   const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIYAg%253D%253D`;
   const r = await fetch(searchUrl, {
     headers: {
@@ -62,6 +62,10 @@ async function searchYouTubeFullMovies(query) {
       const v = item.videoRenderer;
       if (!v || !v.videoId) continue;
       const title = v.title?.runs?.[0]?.text || "";
+      const tl = title.toLowerCase();
+      const ml = movieName.toLowerCase();
+      if (!tl.includes(ml)) continue;
+      if (/\b(trailer|teaser|review|reaction|making|interview|explained|songs)\b/.test(tl)) continue;
       const durText = v.lengthText?.simpleText || "";
       const secs = parseDurationSeconds(durText);
       if (secs < 3600) continue; // Only full movies (>= 60 mins)
@@ -97,7 +101,7 @@ const server = http.createServer(async (req, res) => {
     const meta = await getMovieMeta(imdbId);
     if (!meta) return sendJson(res, { streams: [] });
     const query = `${meta.name} ${meta.year} full movie`.trim();
-    const streams = await searchYouTubeFullMovies(query).catch(() => []);
+    const streams = await searchYouTubeFullMovies(query, meta.name).catch(() => []);
     return sendJson(res, { streams });
   }
 
