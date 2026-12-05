@@ -59,7 +59,7 @@ async function searchYouTubeFullMovies(query, movieName) {
       streams.push({
         name: "YouTube HD",
         title: `${title}\n📺 ${item.snippet?.channelTitle || "YouTube"}`,
-        url: `${PUBLIC_URL}/play/${vid}`
+        externalUrl: `https://www.youtube.com/watch?v=${vid}`
       });
       if (streams.length >= 5) break;
     }
