@@ -63,8 +63,8 @@ async function searchYouTubeFullMovies(query, movieName) {
       if (!v || !v.videoId) continue;
       const title = v.title?.runs?.[0]?.text || "";
       const tl = title.toLowerCase();
-      const ml = movieName.toLowerCase();
-      if (!tl.includes(ml)) continue;
+      const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/([a-z])\1+/g, "$1");
+      if (!norm(tl).includes(norm(movieName))) continue;
       if (/\b(trailer|teaser|review|reaction|making|interview|explained|songs)\b/.test(tl)) continue;
       const durText = v.lengthText?.simpleText || "";
       const secs = parseDurationSeconds(durText);
